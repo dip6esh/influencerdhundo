@@ -99,7 +99,7 @@ export function creatorToRow(c: Creator, authUserId?: string): CreatorRow {
 
   return {
     id: targetId,
-    auth_user_id: authUserId ?? null,
+    ...(authUserId ? { auth_user_id: authUserId } : {}),
     name: (c.name || "").trim(),
     display_name: (c.displayName || c.name || "").trim(),
     photo: (c.photo || "").trim(),
