@@ -2338,6 +2338,19 @@ function Register() {
               ) : null}
 
               <div className="mt-8 pt-6 border-t border-border space-y-3">
+                {step === 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    By creating an account, you agree to our{" "}
+                    <Link to="/terms" className="font-medium text-primary underline underline-offset-2 hover:text-primary/80">
+                      Terms of Service
+                    </Link>{" "}
+                    and{" "}
+                    <Link to="/privacy" className="font-medium text-primary underline underline-offset-2 hover:text-primary/80">
+                      Privacy Policy
+                    </Link>
+                    .
+                  </p>
+                )}
                 {/* ROW 1 (mobile): Save & finish later — full width, dark ink style */}
                 {/* ROW 1 (desktop): inline with Continue → on the right */}
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">

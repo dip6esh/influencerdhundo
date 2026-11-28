@@ -660,6 +660,18 @@ function BusinessSignup() {
                 </Button>
 
                 <p className="text-center text-xs text-muted-foreground">
+                  By creating an account, you agree to our{" "}
+                  <Link to="/terms" className="font-medium text-primary underline underline-offset-2 hover:text-primary/80">
+                    Terms of Service
+                  </Link>{" "}
+                  and{" "}
+                  <Link to="/privacy" className="font-medium text-primary underline underline-offset-2 hover:text-primary/80">
+                    Privacy Policy
+                  </Link>
+                  .
+                </p>
+
+                <p className="text-center text-xs text-muted-foreground">
                   That's it — no business subscription, no long profile.
                 </p>
               </div>

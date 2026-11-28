@@ -15,6 +15,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AppStateProvider } from "@/lib/app-state";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
+import { CookieConsentBanner } from "@/components/cookie-consent";
 import { trackPageView } from "@/lib/analytics-tracker";
 
 function NotFoundComponent() {
@@ -223,6 +224,7 @@ function RootComponent() {
             <Outlet />
           </main>
           <SiteFooter />
+          <CookieConsentBanner />
         </div>
       </AppStateProvider>
     </QueryClientProvider>

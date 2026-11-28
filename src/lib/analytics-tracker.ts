@@ -234,6 +234,13 @@ export function trackPageView(
 ) {
   if (typeof window === "undefined") return;
 
+  // Respect user's cookie/analytics preference if they chose essential only
+  try {
+    if (localStorage.getItem("dhundo_cookie_consent") === "essential") return;
+  } catch {
+    // Ignore storage access errors
+  }
+
   // Don't track admin pages to keep analytics pure and clean
   if (path.startsWith("/admin") || path.startsWith("/admin/")) return;
 
