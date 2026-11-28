@@ -178,6 +178,23 @@ CREATE TABLE IF NOT EXISTS public.website_visits (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- 11. CONTACT INQUIRIES TABLE
+CREATE TABLE IF NOT EXISTS public.contact_inquiries (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  creator_id TEXT NOT NULL,
+  creator_name TEXT NOT NULL DEFAULT 'Unknown Creator',
+  contact_type TEXT NOT NULL DEFAULT 'phone',
+  business_id TEXT,
+  business_name TEXT,
+  session_id TEXT,
+  city TEXT DEFAULT 'Unknown City',
+  region TEXT DEFAULT 'Unknown Region',
+  country TEXT DEFAULT 'India',
+  country_code TEXT DEFAULT 'IN',
+  device_type TEXT DEFAULT 'Desktop',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ── ROW LEVEL SECURITY (RLS) POLICIES ─────────────────────────────────────
 ALTER TABLE public.creators ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.business_accounts ENABLE ROW LEVEL SECURITY;
@@ -189,6 +206,7 @@ ALTER TABLE public.discount_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.referral_withdrawal_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.website_visits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.contact_inquiries ENABLE ROW LEVEL SECURITY;
 
 -- Policies for public & authenticated access
 CREATE POLICY "Public can view creators" ON public.creators FOR SELECT USING (true);
@@ -206,6 +224,7 @@ CREATE POLICY "Admins full access to discount codes" ON public.discount_codes FO
 CREATE POLICY "Public can manage referral withdrawal requests" ON public.referral_withdrawal_requests FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Public can read admin accounts" ON public.admin_accounts FOR SELECT USING (true);
 CREATE POLICY "Public can insert and read website visits" ON public.website_visits FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Public can manage contact inquiries" ON public.contact_inquiries FOR ALL USING (true) WITH CHECK (true);
 
 -- ── STORAGE BUCKET FOR CREATOR PROFILE PHOTOS ──────────────────────────────
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -259,3 +278,96 @@ CREATE INDEX IF NOT EXISTS idx_referral_events_referrer_id ON public.referral_ev
 CREATE INDEX IF NOT EXISTS idx_referral_events_referred_creator_id ON public.referral_events(referred_creator_id);
 CREATE INDEX IF NOT EXISTS idx_payments_creator_id ON public.payments(creator_id);
 CREATE INDEX IF NOT EXISTS idx_website_visits_session ON public.website_visits(session_id);
+CREATE INDEX IF NOT EXISTS idx_contact_inquiries_creator_id ON public.contact_inquiries(creator_id);
+
+-- ── ANALYTICS RPC FUNCTIONS ────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public.get_visitor_places_summary(time_range TEXT DEFAULT 'all')
+RETURNS TABLE (
+  city TEXT,
+  region TEXT,
+  country TEXT,
+  country_code TEXT,
+  total_visits BIGINT,
+  unique_visitors BIGINT,
+  first_seen TIMESTAMPTZ,
+  last_seen TIMESTAMPTZ
+)
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT
+    COALESCE(NULLIF(w.city, ''), 'Unknown City') AS city,
+    COALESCE(NULLIF(w.region, ''), 'Unknown Region') AS region,
+    COALESCE(NULLIF(w.country, ''), 'India') AS country,
+    COALESCE(NULLIF(w.country_code, ''), 'IN') AS country_code,
+    COUNT(*)::BIGINT AS total_visits,
+    COUNT(DISTINCT w.session_id)::BIGINT AS unique_visitors,
+    MIN(w.created_at) AS first_seen,
+    MAX(w.created_at) AS last_seen
+  FROM public.website_visits w
+  WHERE
+    CASE
+      WHEN time_range = 'today' THEN w.created_at >= date_trunc('day', NOW())
+      WHEN time_range = '7d' THEN w.created_at >= NOW() - INTERVAL '7 days'
+      WHEN time_range = '30d' THEN w.created_at >= NOW() - INTERVAL '30 days'
+      ELSE TRUE
+    END
+  GROUP BY 1, 2, 3, 4
+  ORDER BY total_visits DESC;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_city_creator_demand_summary(p_limit INTEGER DEFAULT 50)
+RETURNS TABLE (
+  city TEXT,
+  region TEXT,
+  country TEXT,
+  total_creator_views BIGINT,
+  unique_creators_viewed BIGINT,
+  top_creators JSONB,
+  last_viewed_at TIMESTAMPTZ
+)
+LANGUAGE sql
+STABLE
+AS $$
+  WITH creator_counts AS (
+    SELECT
+      COALESCE(NULLIF(w.city, ''), 'Unknown City') AS city,
+      COALESCE(NULLIF(w.region, ''), 'Unknown Region') AS region,
+      COALESCE(NULLIF(w.country, ''), 'India') AS country,
+      COALESCE(w.creator_id, '') AS creator_id,
+      w.creator_name,
+      COUNT(*)::BIGINT AS views,
+      MAX(w.created_at) AS last_viewed_at
+    FROM public.website_visits w
+    WHERE w.creator_name IS NOT NULL AND w.creator_name <> ''
+    GROUP BY 1, 2, 3, 4, 5
+  )
+  SELECT
+    cc.city,
+    cc.region,
+    cc.country,
+    SUM(cc.views)::BIGINT AS total_creator_views,
+    COUNT(DISTINCT cc.creator_name)::BIGINT AS unique_creators_viewed,
+    (
+      SELECT jsonb_agg(
+        jsonb_build_object(
+          'creator_id', sub.creator_id,
+          'creator_name', sub.creator_name,
+          'views', sub.views
+        )
+        ORDER BY sub.views DESC
+      )
+      FROM (
+        SELECT c2.creator_id, c2.creator_name, c2.views
+        FROM creator_counts c2
+        WHERE c2.city = cc.city AND c2.region = cc.region AND c2.country = cc.country
+        ORDER BY c2.views DESC
+        LIMIT 5
+      ) sub
+    ) AS top_creators,
+    MAX(cc.last_viewed_at) AS last_viewed_at
+  FROM creator_counts cc
+  GROUP BY cc.city, cc.region, cc.country
+  ORDER BY total_creator_views DESC
+  LIMIT p_limit;
+$$;
