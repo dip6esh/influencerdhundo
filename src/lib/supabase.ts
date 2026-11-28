@@ -2021,7 +2021,7 @@ export const supabaseDb = {
         if (!userEmail || userEmail !== requiredEmail) {
           return {
             valid: false,
-            error: `This exclusive promo code is reserved for account email: ${row.target_email}.`,
+            error: "This exclusive promo code is not valid for your account.",
           };
         }
       }
@@ -2033,7 +2033,7 @@ export const supabaseDb = {
         if (!userPhoneDigits || userPhoneDigits !== requiredPhoneDigits) {
           return {
             valid: false,
-            error: `This exclusive promo code is reserved for registered phone: ${row.target_phone}.`,
+            error: "This exclusive promo code is not valid for your account.",
           };
         }
       }
