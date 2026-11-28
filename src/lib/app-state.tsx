@@ -184,19 +184,42 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         supabaseDb.fetchReports(),
       ]);
       if (isMounted && remoteCreators && remoteCreators.length > 0) {
+        const now = Date.now();
         const mergedCreators = remoteCreators.map((c) => {
           if (!remoteSubs) return c;
           let latestExp = c.subscriptionExpiresAt;
+          let latestExpTime = c.subscriptionExpiresAt ? new Date(c.subscriptionExpiresAt).getTime() : 0;
+          let hasActiveOrQueuedSub = false;
+
           for (const s of remoteSubs) {
             if (s.creatorId === c.id && s.expiresAt) {
-              if (!latestExp || new Date(s.expiresAt).getTime() > new Date(latestExp).getTime()) {
+              const sExp = new Date(s.expiresAt).getTime();
+              if (sExp > latestExpTime) {
+                latestExpTime = sExp;
                 latestExp = s.expiresAt;
+              }
+              if (sExp > now) {
+                hasActiveOrQueuedSub = true;
               }
             }
           }
-          return latestExp && latestExp !== c.subscriptionExpiresAt
-            ? { ...c, subscriptionExpiresAt: latestExp }
-            : c;
+
+          const hasFutureCoverage = hasActiveOrQueuedSub && latestExpTime > now;
+          const isDraft = c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-"));
+          const shouldHealToActive = !isDraft && hasFutureCoverage && c.status === "Expired";
+
+          if (shouldHealToActive) {
+            supabaseDb.updateCreatorStatus(c.id, "Active");
+            if (latestExp) {
+              supabaseDb.updateSubscriptionExpiry(c.id, new Date(latestExp), c.referralBonusDays ?? 0);
+            }
+          }
+
+          return {
+            ...c,
+            subscriptionExpiresAt: latestExp,
+            status: shouldHealToActive ? ("Active" as CreatorStatus) : c.status,
+          };
         });
         setCreators(mergedCreators);
       }
@@ -296,6 +319,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     const checkAndActivate = async () => {
       const now = Date.now();
       let hasUpdates = false;
+      const creatorsToActivate = new Set<string>();
+
       // 1. Auto-activate queued subscriptions
       const nextSubs = await Promise.all(
         subscriptions.map(async (sub) => {
@@ -309,6 +334,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             (sub.isQueued || sub.status === "queued")
           ) {
             hasUpdates = true;
+            creatorsToActivate.add(sub.creatorId);
             if (sub.id) {
               await supabaseDb.updateSubscriptionStatus(sub.id, "active", false);
             }
@@ -320,17 +346,23 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
       if (hasUpdates) {
         setSubscriptions(nextSubs);
+        // Ensure creators with newly activated subscriptions are set to Active in Supabase
+        for (const creatorId of creatorsToActivate) {
+          await supabaseDb.updateCreatorStatus(creatorId, "Active");
+        }
       }
 
-      // 2. Automated Expiration Sweep for Creators whose passes ended
+      // 2. Automated Expiration & Activation Sweep for Creators
       let creatorsUpdated = false;
+      const activeSubsPool = hasUpdates ? nextSubs : subscriptions;
+
       const nextCreators = creators.map((c) => {
         if (c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-"))) return c;
         const creatorExplicitExpTime = c.subscriptionExpiresAt ? new Date(c.subscriptionExpiresAt).getTime() : 0;
         let latestSubExpTime = 0;
         let hasActiveOrQueuedSub = false;
 
-        for (const s of subscriptions) {
+        for (const s of activeSubsPool) {
           if (s.creatorId !== c.id) continue;
           const sExp = s.expiresAt ? new Date(s.expiresAt).getTime() : 0;
           if (sExp > latestSubExpTime) latestSubExpTime = sExp;
@@ -341,11 +373,26 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
         const expTime = Math.max(creatorExplicitExpTime, latestSubExpTime);
 
+        // A. If creator has active/queued subscription extending into the future, but status is Expired -> Heal to Active!
+        if (expTime > now && hasActiveOrQueuedSub && c.status === "Expired") {
+          creatorsUpdated = true;
+          supabaseDb.updateCreatorStatus(c.id, "Active");
+          return { ...c, status: "Active" as CreatorStatus, subscriptionExpiresAt: new Date(expTime).toISOString() };
+        }
+
+        // B. If creator was Active, but all plans and trial expired and no queued plan exists -> Expire
         if (expTime > 0 && expTime <= now && !hasActiveOrQueuedSub && c.status === "Active") {
           creatorsUpdated = true;
           supabaseDb.updateCreatorStatus(c.id, "Expired");
           return { ...c, status: "Expired" as CreatorStatus };
         }
+
+        // C. If creator has newly activated sub from step 1
+        if (creatorsToActivate.has(c.id) && c.status !== "Active") {
+          creatorsUpdated = true;
+          return { ...c, status: "Active" as CreatorStatus };
+        }
+
         return c;
       });
 

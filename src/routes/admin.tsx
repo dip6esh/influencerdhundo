@@ -2803,7 +2803,7 @@ function AdminDashboard() {
           !s.isTrial &&
           s.planId !== "trial-3d" &&
           (s.price ?? 0) > 0 &&
-          (s.expiresAt ? new Date(s.expiresAt).getTime() > now : s.status === "active"),
+          (s.expiresAt ? new Date(s.expiresAt).getTime() > now : s.status === "active" || s.isQueued),
       );
       const hasPromo100Sub = !hasRealPaidSub && creatorSubs.some(
         (s) =>
@@ -2812,8 +2812,18 @@ function AdminDashboard() {
           (s.price === 0 || s.price == null) &&
           (s.expiresAt ? new Date(s.expiresAt).getTime() > now : s.status === "active" || s.isQueued),
       );
-      const expTime = c.subscriptionExpiresAt ? new Date(c.subscriptionExpiresAt).getTime() : 0;
-      const isExpired = !isDraft && (c.status === "Expired" || (expTime > 0 && expTime <= now));
+
+      let latestSubExpTime = 0;
+      for (const s of creatorSubs) {
+        if (s.expiresAt) {
+          const t = new Date(s.expiresAt).getTime();
+          if (t > latestSubExpTime) latestSubExpTime = t;
+        }
+      }
+      const creatorExplicitExpTime = c.subscriptionExpiresAt ? new Date(c.subscriptionExpiresAt).getTime() : 0;
+      const expTime = Math.max(creatorExplicitExpTime, latestSubExpTime);
+      const hasValidPlan = expTime > now;
+      const isExpired = !isDraft && !hasValidPlan && (c.status === "Expired" || (expTime > 0 && expTime <= now));
       const isTrial =
         !isDraft &&
         !hasRealPaidSub &&
@@ -3443,7 +3453,16 @@ function AdminDashboard() {
           new Date(s.expiresAt || s.startedAt).getTime() > currentTime,
       );
       if (hasPaidOrPromo) return false;
-      const expTime = c.subscriptionExpiresAt ? new Date(c.subscriptionExpiresAt).getTime() : 0;
+      const creatorSubs = subscriptions.filter((s) => s.creatorId === c.id);
+      let latestSubExpTime = 0;
+      for (const s of creatorSubs) {
+        if (s.expiresAt) {
+          const t = new Date(s.expiresAt).getTime();
+          if (t > latestSubExpTime) latestSubExpTime = t;
+        }
+      }
+      const creatorExplicitExpTime = c.subscriptionExpiresAt ? new Date(c.subscriptionExpiresAt).getTime() : 0;
+      const expTime = Math.max(creatorExplicitExpTime, latestSubExpTime);
       return (Boolean(c.trialStartedAt) && expTime > currentTime) || (c.status === "Active" && expTime > currentTime);
     }).length;
     const draft = creators.filter(
@@ -3451,8 +3470,18 @@ function AdminDashboard() {
     ).length;
     const expired = creators.filter((c) => {
       if (c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-"))) return false;
-      const expTime = c.subscriptionExpiresAt ? new Date(c.subscriptionExpiresAt).getTime() : 0;
-      return c.status === "Expired" || (expTime > 0 && expTime <= currentTime);
+      const creatorSubs = subscriptions.filter((s) => s.creatorId === c.id);
+      let latestSubExpTime = 0;
+      for (const s of creatorSubs) {
+        if (s.expiresAt) {
+          const t = new Date(s.expiresAt).getTime();
+          if (t > latestSubExpTime) latestSubExpTime = t;
+        }
+      }
+      const creatorExplicitExpTime = c.subscriptionExpiresAt ? new Date(c.subscriptionExpiresAt).getTime() : 0;
+      const expTime = Math.max(creatorExplicitExpTime, latestSubExpTime);
+      const hasValidPlan = expTime > currentTime;
+      return !hasValidPlan && (c.status === "Expired" || (expTime > 0 && expTime <= currentTime));
     }).length;
     const inactive = creators.filter(
       (c) => c.status === "Inactive" || c.status === "Suspended",
@@ -4502,7 +4531,8 @@ function AdminDashboard() {
                   const expTime = Math.max(creatorExplicitExpTime, latestSubExpTime);
                   const effectiveExpiryDate = expTime > 0 ? new Date(expTime) : null;
                   const hasExpiry = expTime > 0;
-                  const isExpired = !isDraft && (c.status === "Expired" || (hasExpiry && expTime <= now));
+                  const hasValidPlan = hasExpiry && expTime > now;
+                  const isExpired = !isDraft && !hasValidPlan && (c.status === "Expired" || expTime <= now);
                   
                   const isPaidSubscriber = Boolean(activeRealPaidSub) || (!activeTrialSub && !activePromo100Sub && queuedSubs.some(s => (s.price ?? 0) > 0) && hasExpiry && expTime > now);
                   const isPromo100Subscriber = !isPaidSubscriber && (Boolean(activePromo100Sub) || (!activeTrialSub && queuedSubs.some(s => (s.price === 0 || s.price == null)) && hasExpiry && expTime > now));
@@ -4577,7 +4607,7 @@ function AdminDashboard() {
                                   </span>
                                 )}
 
-                                <StatusPill status={isExpired ? "Expired" : c.status} />
+                                <StatusPill status={isExpired ? "Expired" : (hasValidPlan && c.status === "Expired" ? "Active" : c.status)} />
 
                                 {c.featured ? (
                                   <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-saffrondeep border border-primary/20">
@@ -4701,7 +4731,7 @@ function AdminDashboard() {
                             </Button>
 
                             <select
-                              value={c.status}
+                              value={hasValidPlan && c.status === "Expired" ? "Active" : c.status}
                               onChange={(e) =>
                                 setCreatorStatus(c.id, e.target.value as CreatorStatus)
                               }

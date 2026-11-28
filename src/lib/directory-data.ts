@@ -339,12 +339,21 @@ export function getSubscriptionExpiry(sub: {
 
 export function isSubscriptionQueued(sub?: {
   startedAt?: string | undefined;
+  expiresAt?: string | undefined;
+  planId?: string | undefined;
+  duration?: string | undefined;
   isQueued?: boolean | undefined;
   status?: string | undefined;
 }): boolean {
   if (!sub) return false;
-  if (sub.isQueued || sub.status === "queued") return true;
-  if (sub.startedAt && new Date(sub.startedAt).getTime() > Date.now()) return true;
+  const now = Date.now();
+  const startTime = sub.startedAt ? new Date(sub.startedAt).getTime() : 0;
+  // If start time is strictly in the future, it is definitely queued
+  if (startTime > now) return true;
+  // If start time has arrived, check if it has already expired
+  const expiryTime = getSubscriptionExpiry(sub as any).getTime();
+  if (expiryTime <= now) return false;
+  // If startTime <= now and expiryTime > now, its scheduled time has arrived and it has naturally become active
   return false;
 }
 

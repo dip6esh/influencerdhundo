@@ -301,9 +301,13 @@ function Dashboard() {
   const overallExpiry = mine?.subscriptionExpiresAt
     ? new Date(mine.subscriptionExpiresAt)
     : currentSubExpiry;
+  const hasFutureCoverage =
+    Boolean(overallExpiry && overallExpiry.getTime() > Date.now()) ||
+    Boolean(currentSubExpiry && currentSubExpiry.getTime() > Date.now()) ||
+    queuedSubs.some((s) => getSubscriptionExpiry(s).getTime() > Date.now());
   const subActive = currentSubExpiry
     ? currentSubExpiry.getTime() > Date.now()
-    : isSubscriptionActive(activeSub);
+    : Boolean(hasFutureCoverage || isSubscriptionActive(activeSub));
   const isTrial =
     currentSub?.planId === "trial-3d" ||
     currentSub?.duration?.toLowerCase().includes("3 day");
@@ -312,15 +316,15 @@ function Dashboard() {
   const subExpiry = currentSubExpiry;
 
   useEffect(() => {
-    if (mine && sub) {
-      if (!subActive && queuedSubs.length === 0 && mine.status === "Active") {
+    if (mine) {
+      if (!subActive && !hasFutureCoverage && queuedSubs.length === 0 && mine.status === "Active") {
         // Subscription / trial expired and no active/queued plan: mark as Expired
         setCreatorStatus(mine.id, "Expired");
-      } else if (subActive && mine.status !== "Active") {
+      } else if ((subActive || hasFutureCoverage) && mine.status !== "Active" && mine.status !== "Draft") {
         setCreatorStatus(mine.id, "Active");
       }
     }
-  }, [mine, sub, subActive, queuedSubs.length, setCreatorStatus]);
+  }, [mine, subActive, hasFutureCoverage, queuedSubs.length, setCreatorStatus]);
 
   // Referral Calculations
   // Referral is unlocked for paid subscribers or creators who have a paid plan in queue
