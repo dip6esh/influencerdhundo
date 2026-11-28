@@ -2796,7 +2796,7 @@ function AdminDashboard() {
         }
       }
 
-      const isDraft = c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-"));
+      const isDraft = c.status === "Draft";
       const creatorSubs = subscriptions.filter((s) => s.creatorId === c.id);
       const hasRealPaidSub = creatorSubs.some(
         (s) =>
@@ -3424,7 +3424,7 @@ function AdminDashboard() {
       ),
     ).length;
     const promo100 = creators.filter((c) => {
-      if (c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-"))) return false;
+      if (c.status === "Draft") return false;
       const hasRealPaid = subscriptions.some(
         (s) =>
           s.creatorId === c.id &&
@@ -3444,7 +3444,7 @@ function AdminDashboard() {
       );
     }).length;
     const trial = creators.filter((c) => {
-      if (c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-"))) return false;
+      if (c.status === "Draft") return false;
       const hasPaidOrPromo = subscriptions.some(
         (s) =>
           s.creatorId === c.id &&
@@ -3466,10 +3466,10 @@ function AdminDashboard() {
       return (Boolean(c.trialStartedAt) && expTime > currentTime) || (c.status === "Active" && expTime > currentTime);
     }).length;
     const draft = creators.filter(
-      (c) => c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-")),
+      (c) => c.status === "Draft",
     ).length;
     const expired = creators.filter((c) => {
-      if (c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-"))) return false;
+      if (c.status === "Draft") return false;
       const creatorSubs = subscriptions.filter((s) => s.creatorId === c.id);
       let latestSubExpTime = 0;
       for (const s of creatorSubs) {
@@ -4233,7 +4233,7 @@ function AdminDashboard() {
                 : now + 30 * 24 * 60 * 60 * 1000;
 
             const expiringList = creators.filter((c) => {
-              if (c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-"))) return false;
+              if (c.status === "Draft") return false;
               const expTime = c.subscriptionExpiresAt ? new Date(c.subscriptionExpiresAt).getTime() : 0;
               return expTime > now && expTime <= limit;
             }).sort((a, b) => {
@@ -4496,7 +4496,7 @@ function AdminDashboard() {
             return (
               <div className="grid gap-4">
                 {filteredCreators.map((c) => {
-                  const isDraft = c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-"));
+                  const isDraft = c.status === "Draft";
                   // ── Comprehensive Subscriptions Inspection (Active + Queued) ──
                   const creatorSubs = subscriptions.filter((s) => s.creatorId === c.id);
                   const activeSub = creatorSubs.find((s) => {
@@ -4534,6 +4534,7 @@ function AdminDashboard() {
                   const hasValidPlan = hasExpiry && expTime > now;
                   const isExpired = !isDraft && !hasValidPlan && (c.status === "Expired" || expTime <= now);
                   
+                  const isAdminExtended = !isDraft && hasValidPlan && creatorSubs.length === 0;
                   const isPaidSubscriber = Boolean(activeRealPaidSub) || (!activeTrialSub && !activePromo100Sub && queuedSubs.some(s => (s.price ?? 0) > 0) && hasExpiry && expTime > now);
                   const isPromo100Subscriber = !isPaidSubscriber && (Boolean(activePromo100Sub) || (!activeTrialSub && queuedSubs.some(s => (s.price === 0 || s.price == null)) && hasExpiry && expTime > now));
                   const isTrial = !isDraft && !isExpired && !isPaidSubscriber && !isPromo100Subscriber && (Boolean(activeTrialSub) || Boolean(c.trialStartedAt && hasExpiry && expTime > now));
@@ -4559,7 +4560,7 @@ function AdminDashboard() {
                       className={`p-5 transition-all shadow-xs border ${
                         isDraft
                           ? "border-amber-500/40 bg-amber-500/[0.02]"
-                          : isPaidSubscriber
+                          : isPaidSubscriber || isAdminExtended
                             ? "border-emerald-500/40 bg-emerald-500/[0.02]"
                             : isTrial
                               ? "border-sky-500/40 bg-sky-500/[0.02]"
@@ -4960,6 +4961,11 @@ function AdminDashboard() {
                                 <AlertTriangle className="size-4" />
                                 <span>Plan Expired (Needs Renewal)</span>
                               </span>
+                            ) : isAdminExtended ? (
+                              <span className="flex items-center gap-1.5 font-bold text-tealdeep">
+                                <CheckCircle2 className="size-4" />
+                                <span>Admin Extended Subscription</span>
+                              </span>
                             ) : isLifetimeActive ? (
                               <span className="flex items-center gap-1.5 font-bold text-tealdeep">
                                 <CheckCircle2 className="size-4" />
@@ -4981,12 +4987,15 @@ function AdminDashboard() {
                               <span className="rounded-lg bg-rose/20 px-2.5 py-1 text-xs font-bold text-rose border border-rose/40">
                                 Ended {daysExpiredAgo} day{daysExpiredAgo === 1 ? "" : "s"} ago ({effectiveExpiryDate ? effectiveExpiryDate.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : ""})
                               </span>
+                            ) : isAdminExtended ? (
+                              <span className="rounded-lg bg-tealdeep/15 px-2.5 py-1 text-xs font-bold text-tealdeep border border-tealdeep/30">
+                                ✓ Admin Extended
+                              </span>
                             ) : isLifetimeActive ? (
                               <span className="rounded-lg bg-tealdeep/15 px-2.5 py-1 text-xs font-bold text-tealdeep border border-tealdeep/30">
                                 ✓ No expiration date
                               </span>
                             ) : null}
-
                             {/* LAST TRANSACTION NOTE */}
                             {latestQueuedSub?.referralCodeUsed && (
                               <span className="rounded-md bg-background/80 px-2 py-0.5 text-[11px] font-mono text-muted-foreground border border-border">

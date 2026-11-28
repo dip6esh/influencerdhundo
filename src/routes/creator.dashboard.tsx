@@ -320,7 +320,8 @@ function Dashboard() {
       if (!subActive && !hasFutureCoverage && queuedSubs.length === 0 && mine.status === "Active") {
         // Subscription / trial expired and no active/queued plan: mark as Expired
         setCreatorStatus(mine.id, "Expired");
-      } else if ((subActive || hasFutureCoverage) && mine.status !== "Active" && mine.status !== "Draft") {
+      } else if ((subActive || hasFutureCoverage) && mine.status === "Expired") {
+        // Only auto-heal from Expired; never override admin-set Inactive/Suspended
         setCreatorStatus(mine.id, "Active");
       }
     }

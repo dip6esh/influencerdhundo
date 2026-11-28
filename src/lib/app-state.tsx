@@ -205,7 +205,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           }
 
           const hasFutureCoverage = hasActiveOrQueuedSub && latestExpTime > now;
-          const isDraft = c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-"));
+          const isDraft = c.status === "Draft";
           const shouldHealToActive = !isDraft && hasFutureCoverage && c.status === "Expired";
 
           if (shouldHealToActive) {
@@ -357,7 +357,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const activeSubsPool = hasUpdates ? nextSubs : subscriptions;
 
       const nextCreators = creators.map((c) => {
-        if (c.status === "Draft" || (c.status !== "Active" && c.id.startsWith("draft-"))) return c;
+        if (c.status === "Draft") return c;
         const creatorExplicitExpTime = c.subscriptionExpiresAt ? new Date(c.subscriptionExpiresAt).getTime() : 0;
         let latestSubExpTime = 0;
         let hasActiveOrQueuedSub = false;
